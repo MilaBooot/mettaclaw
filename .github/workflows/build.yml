@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - 'patch-to-v*'
+      - 'dev/**'
   workflow_dispatch:
 
 jobs:
