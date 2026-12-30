@@ -20,7 +20,6 @@ _last_message = ""
 _msg_lock = threading.Lock()
 _connected = False
 _auth_lock = threading.Lock()
-_authenticated_user_id = None
 _use_proxy = True
 _outbox = PendingMessages()
 
@@ -66,16 +65,15 @@ def _is_auth_command(msg):
     return lower.startswith("auth ") or lower.startswith("/auth ")
 
 def _is_allowed_message(user_id, msg):
-    global _authenticated_user_id
     with _auth_lock:
         if not auth.is_auth_enabled():
             return "allow"
-        if _authenticated_user_id is not None:
-            return "allow" if user_id == _authenticated_user_id else "ignore"
+        owner_id = auth.get_channel_authenticated_user_id("MATTERMOST")
+        if owner_id is not None:
+            return "allow" if user_id == owner_id else "ignore"
         auth_candidate = _parse_auth_candidate(msg) if _is_auth_command(msg) else None
         user_id_check = auth.authenticate_channel_user('MATTERMOST', user_id, auth_candidate)
         if user_id_check in ["auth_bound", "allow"]:
-            _authenticated_user_id = user_id
             return user_id_check
         else:
             return "ignore"
@@ -200,6 +198,8 @@ def start_mattermost(MM_URL_, CHANNEL_ID_):
         _headers = {"Authorization": f"Bearer {BOT_TOKEN}"} if BOT_TOKEN else {}
         _use_proxy = False
     CHANNEL_ID = CHANNEL_ID_
+    if auth.is_auth_enabled():
+        auth.load_channel_auth_state("MATTERMOST")
     _running = True
     _connected = False
     t = threading.Thread(target=_ws_loop, daemon=True)

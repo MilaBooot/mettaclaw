@@ -1,4 +1,5 @@
 import importlib.util
+import builtins
 import sys
 import types
 from pathlib import Path
@@ -221,3 +222,60 @@ def test_a_record_written_after_an_unterminated_one_is_kept(monkeypatch, tmp_pat
 
     assert auth.revoke_channel_group("TELEGRAM", "active", "owner") == "group_unbound"
     assert auth.load_channel_auth_state("TELEGRAM") == ("owner", set())
+
+
+def test_owner_lookup_is_cached_after_the_first_backend_read(monkeypatch, tmp_path):
+    auth = load_auth_module(monkeypatch)
+    monkeypatch.setattr(auth, "_MEMORY_DIRECTORY", str(tmp_path))
+    path = tmp_path / ".channel" / "authenticated-user.json"
+    path.parent.mkdir()
+    path.write_text(
+        '{"channel_identifier":"IRC","user_id":"owner"}\n',
+        encoding="utf-8",
+    )
+
+    real_open = builtins.open
+    reads = 0
+
+    def counting_open(*args, **kwargs):
+        nonlocal reads
+        if args and str(args[0]) == str(path) and kwargs.get("mode", "r") == "r":
+            reads += 1
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(auth, "open", counting_open, raising=False)
+
+    assert auth.get_channel_authenticated_user_id("IRC") == "owner"
+    assert auth.get_channel_authenticated_user_id("IRC") == "owner"
+    assert reads == 1
+
+
+def test_negative_owner_lookup_is_cached_until_runtime_binding(monkeypatch, tmp_path):
+    monkeypatch.setenv("OMEGA_AUTH_SECRET", "secret")
+    auth = load_auth_module(monkeypatch)
+    monkeypatch.setattr(auth, "_MEMORY_DIRECTORY", str(tmp_path))
+
+    assert auth.get_channel_authenticated_user_id("IRC") is None
+
+    path = tmp_path / ".channel" / "authenticated-user.json"
+    path.parent.mkdir()
+    path.write_text(
+        '{"channel_identifier":"IRC","user_id":"injected"}\n',
+        encoding="utf-8",
+    )
+    assert auth.get_channel_authenticated_user_id("IRC") is None
+
+    assert auth.authenticate_channel_user("IRC", "owner", "secret") == "auth_bound"
+    assert auth.get_channel_authenticated_user_id("IRC") == "owner"
+
+
+def test_bound_owner_is_immutable_against_persisted_file_changes(monkeypatch, tmp_path):
+    auth = load_auth_module(monkeypatch)
+    monkeypatch.setattr(auth, "_MEMORY_DIRECTORY", str(tmp_path))
+    assert auth.store_channel_authenticated_user_id("SLACK", "owner") is True
+
+    path = tmp_path / ".channel" / "authenticated-user.json"
+    with path.open("a", encoding="utf-8") as target:
+        target.write('{"channel_identifier":"SLACK","user_id":"attacker"}\n')
+
+    assert auth.get_channel_authenticated_user_id("SLACK") == "owner"

@@ -29,7 +29,6 @@ _poll_timeout = 20
 _offset = None
 _connected = False
 _admin_allowed_chats = set()
-_owner_id = None
 _authorized_groups = set()
 
 _auto_bound_chat = ""
@@ -140,7 +139,8 @@ def _is_allowed_outbound_target(chat_id):
         return False
 
     if auth.is_auth_enabled():
-        return chat_id == str(_owner_id or "") or chat_id in _authorized_groups
+        owner_id = auth.get_channel_authenticated_user_id("TELEGRAM")
+        return chat_id == str(owner_id or "") or chat_id in _authorized_groups
 
     if _admin_allowed_chats:
         return chat_id in _admin_allowed_chats
@@ -235,7 +235,7 @@ def _command_argument(msg):
 
 
 def _is_allowed_message(chat_id, user_id, chat_type, msg):
-    global _auto_bound_chat, _owner_id, _default_chat_id
+    global _auto_bound_chat, _default_chat_id
 
     auth_enabled = auth.is_auth_enabled()
 
@@ -250,7 +250,7 @@ def _is_allowed_message(chat_id, user_id, chat_type, msg):
                 _default_chat_id = chat_id
         return "allow"
 
-    owner_id = _owner_id
+    owner_id = auth.get_channel_authenticated_user_id("TELEGRAM")
 
     is_owner_bootstrap = (
         owner_id is None
@@ -284,7 +284,6 @@ def _is_allowed_message(chat_id, user_id, chat_type, msg):
             state = auth.authenticate_channel_user("TELEGRAM", user_id, candidate)
             if state == "auth_bound":
                 with _state_lock:
-                    _owner_id = user_id
                     _default_chat_id = chat_id
             return state
         return "ignore"
@@ -473,7 +472,7 @@ def _parse_admin_allowed_chats(chat_id_config, allowed_config):
 def start_telegram(chat_id="", allowed_chat_ids="", poll_timeout=20):
     global _running, _bot_token, _api_base, _poll_timeout, _offset, _connected
     global _default_chat_id
-    global _admin_allowed_chats, _auto_bound_chat, _owner_id, _authorized_groups
+    global _admin_allowed_chats, _auto_bound_chat, _authorized_groups
 
     proxy = auth.get_proxy_url()
     if proxy:
@@ -488,13 +487,13 @@ def start_telegram(chat_id="", allowed_chat_ids="", poll_timeout=20):
     _admin_allowed_chats = _parse_admin_allowed_chats(chat_id, allowed_chat_ids)
     _auto_bound_chat = ""
     if auth.is_auth_enabled():
-        _owner_id, _authorized_groups = auth.load_channel_auth_state("TELEGRAM")
+        owner_id, _authorized_groups = auth.load_channel_auth_state("TELEGRAM")
         _admin_allowed_chats.update(_authorized_groups)
         # Telegram private chat IDs are the owner's user ID, so persisted
         # ownership gives proactive messages a safe destination after restart.
-        _default_chat_id = str(_owner_id or chat_id or "").strip()
+        _default_chat_id = str(owner_id or chat_id or "").strip()
     else:
-        _owner_id, _authorized_groups = None, set()
+        _authorized_groups = set()
         _default_chat_id = str(chat_id or "").strip()
 
     with _msg_lock:

@@ -31,7 +31,6 @@ _auto_bind_channels = []
 _auto_bind_index = 0
 _auto_bind_last_refresh = 0.0
 
-_authenticated_user_id = None
 _rate_limit_until = 0.0
 _AUTO_BIND_REFRESH_INTERVAL = 300
 _outbox = PendingMessages()
@@ -135,7 +134,7 @@ def _channel_label(channel_id):
 
 
 def _is_allowed_message(channel_id, user_id, msg):
-    global _channel_id, _authenticated_user_id
+    global _channel_id
     with _state_lock:
         if _channel_id and channel_id != _channel_id:
             return "ignore"
@@ -145,12 +144,12 @@ def _is_allowed_message(channel_id, user_id, msg):
                 logger.info(f"Auto-bound to channel {_bind_label}")
                 _channel_id = channel_id
             return "allow"
-        if _authenticated_user_id is not None:
-            return "allow" if user_id == _authenticated_user_id else "ignore"
+        owner_id = auth.get_channel_authenticated_user_id("SLACK")
+        if owner_id is not None:
+            return "allow" if user_id == owner_id else "ignore"
         auth_candidate = _parse_auth_candidate(msg) if _is_auth_command(msg) else None
         user_id_check = auth.authenticate_channel_user('SLACK', user_id, auth_candidate)
         if user_id_check in ["auth_bound", "allow"]:
-            _authenticated_user_id = user_id
             _channel_id = channel_id
             return user_id_check
         else:
@@ -536,6 +535,8 @@ def start_slack(channel_id, poll_interval=60):
             raise ValueError("SL_BOT_TOKEN is required")
 
     _channel_id = str(channel_id).strip()
+    if auth.is_auth_enabled():
+        auth.load_channel_auth_state("SLACK")
 
     try:
         _poll_interval = min(60, int(poll_interval))

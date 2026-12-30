@@ -20,7 +20,6 @@ _msg_lock = threading.Lock()
 _channel = None
 _connected = False
 _auth_lock = threading.Lock()
-_authenticated_nick = None
 _outbox = PendingMessages()
 _nick = None
 _sender_prefix = None
@@ -75,17 +74,16 @@ def _is_auth_command(msg):
     return lower.startswith("auth ") or lower.startswith("/auth ")
 
 def _is_allowed_message(nick, msg):
-    global _authenticated_nick
     norm_nick = _normalize_nick(nick)
     with _auth_lock:
         if not auth.is_auth_enabled():
             return "allow"
-        if _authenticated_nick is not None:
-            return "allow" if norm_nick == _authenticated_nick else "ignore"
+        owner_id = auth.get_channel_authenticated_user_id("IRC")
+        if owner_id is not None:
+            return "allow" if norm_nick == owner_id else "ignore"
         auth_candidate = _parse_auth_candidate(msg) if _is_auth_command(msg) else None
         user_id_check = auth.authenticate_channel_user('IRC', norm_nick, auth_candidate)
         if user_id_check in ["auth_bound", "allow"]:
-            _authenticated_nick = norm_nick
             return user_id_check
         else:
             return "ignore"
@@ -288,6 +286,8 @@ def start_irc(channel, server="irc.libera.chat", port=6667, nick="omega"):
     _running = True
     _connected = False
     _channel = channel
+    if auth.is_auth_enabled():
+        auth.load_channel_auth_state("IRC")
     t = threading.Thread(target=_irc_loop, args=(channel, server, port, nick), daemon=True)
     t.start()
     return t

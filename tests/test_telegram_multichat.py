@@ -21,6 +21,7 @@ def load_telegram(monkeypatch, auth_enabled=True):
         {group for channel, group in state["groups"] if channel == "TELEGRAM"},
     )
     auth.get_channel_authenticated_user_id = lambda channel: state["owner"]
+    auth._test_state = state
     auth.get_channel_saved_group_id = lambda channel, group: (
         channel, str(group)
     ) in state["groups"]
@@ -131,7 +132,7 @@ def test_failed_delivery_retains_the_original_chat(monkeypatch):
 def test_proactive_message_uses_authenticated_owner_dm(monkeypatch):
     telegram = load_telegram(monkeypatch)
     telegram._connected = True
-    telegram._owner_id = "101"
+    telegram.auth._test_state["owner"] = "101"
     telegram._default_chat_id = "101"
     sent = []
     telegram._api_call = lambda method, params, **_kwargs: sent.append((method, params))
@@ -177,7 +178,7 @@ def test_proactive_message_before_auth_is_sent_after_owner_binding(monkeypatch):
 def test_missing_route_fields_fall_back_to_owner_without_reply(monkeypatch):
     telegram = load_telegram(monkeypatch)
     telegram._connected = True
-    telegram._owner_id = "101"
+    telegram.auth._test_state["owner"] = "101"
     telegram._default_chat_id = "101"
     sent = []
     telegram._api_call = lambda method, params, **_kwargs: sent.append((method, params))
@@ -190,7 +191,7 @@ def test_missing_route_fields_fall_back_to_owner_without_reply(monkeypatch):
 def test_generated_target_must_be_owner_or_authorized_group(monkeypatch):
     telegram = load_telegram(monkeypatch)
     telegram._connected = True
-    telegram._owner_id = "101"
+    telegram.auth._test_state["owner"] = "101"
     telegram._default_chat_id = "101"
     telegram._authorized_groups = {"-202"}
     sent = []
@@ -204,11 +205,9 @@ def test_generated_target_must_be_owner_or_authorized_group(monkeypatch):
 
 def test_cached_authorization_avoids_disk_reads_per_message(monkeypatch):
     telegram = load_telegram(monkeypatch)
-    telegram._owner_id = "owner"
+    telegram.auth._test_state["owner"] = "owner"
     telegram._authorized_groups = {"group"}
-    telegram.auth.get_channel_authenticated_user_id = lambda *_args: (_ for _ in ()).throw(
-        AssertionError("unexpected owner file read")
-    )
+    telegram.auth.get_channel_authenticated_user_id = lambda *_args: "owner"
     telegram.auth.get_channel_saved_group_id = lambda *_args: (_ for _ in ()).throw(
         AssertionError("unexpected group file read")
     )
